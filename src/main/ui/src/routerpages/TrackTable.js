@@ -1,17 +1,21 @@
 import React from 'react';
+import MediaArtwork from './MediaArtwork';
 
-const TrackTable = (props) => {
+const TrackTable = ({data}) => {
+    if (!data?.length) {
+        return <p className="panel-message">{data ? 'No ranked tracks for this period.' : 'Track rankings are unavailable.'}</p>;
+    }
     return (
-        <table>
+        <table className="rank-table">
+            <caption className="visually-hidden">Ranked tracks</caption>
             <tbody>
-            {props.data.map((item, index) => (
-                <tr key={item.id}
-                    style={{
-                        border: "1px solid black",
-                        backgroundColor: index % 2 === 0 ? "lightgrey" : "white"
-                    }}>
-                    <td className="imageCell">{item.album.images && item.album.images.length > 0 && <img src={item.album.images[0].url} alt={item.name}/>}</td>
-                    <td className="textCell">{index+1}. {item.name}</td>
+            {data.map((item, index) => (
+                <tr key={item.id}>
+                    <td className="imageCell"><MediaArtwork item={item} track/></td>
+                    <th scope="row" className="textCell">
+                        {index + 1}. {item.name}
+                        {item.artists?.[0]?.name && <small>{item.artists[0].name}</small>}
+                    </th>
                 </tr>
             ))}
             </tbody>

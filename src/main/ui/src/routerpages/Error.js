@@ -1,24 +1,21 @@
 import React from "react";
-import {useSearchParams} from "react-router-dom";
+import {Link, useSearchParams} from "react-router-dom";
+import {DEMO_MODE} from "../utils/demoMode";
 
 export default function Error() {
-    let [searchParams] = useSearchParams();
-    let message = searchParams.get('message') || "Unknown route";
+    const [params] = useSearchParams();
+    const authentication = params.get('reason') === 'auth';
 
-    return  (
-        <div>
-                <div className="content-container" style={{ display: 'flex', flexDirection: 'column'}}>
-                    <div className="d-flex align-items-center justify-content-center vh-75">
-                        <div className="text-center">
-                            <h1 className="display-1 fw-bold">Error</h1>
-                            <p className="fs-3"><span className="text-danger">Oops!</span> There was an issue.</p>
-                            <p className="lead">
-                                Message: {message}
-                            </p>
-                            <a href="/" className="btn btn-success btn-lg s-green">Go Home</a>
-                        </div>
-                    </div>
-                </div>
-        </div>
-    )
+    return (
+        <main className="dashboard-status">
+            <h1>{authentication ? 'Access unavailable' : 'Page unavailable'}</h1>
+            <p role="alert">
+                {authentication
+                    ? DEMO_MODE ? 'This scenario simulates a denied request. Return to the demonstration to try again.'
+                        : 'Authorization could not be completed. Please return to sign in.'
+                    : 'Return to the start to continue.'}
+            </p>
+            <Link to="/" className="btn btn-success s-green">Go home</Link>
+        </main>
+    );
 }

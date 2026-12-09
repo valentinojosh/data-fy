@@ -1,79 +1,45 @@
-import React, {useState} from 'react'
-import axios from "axios";
-const URL = process.env.REACT_APP_URL;
-
-const handleLoginButtonClick = (setIsLoading, isLoading) => {
-    if (isLoading) return;
-
-    setIsLoading(true);
-    const storedData = localStorage.getItem('objectData');
-    if (storedData){
-        setIsLoading(false);
-        window.location = "/dash";
-        return;
-    }
-
-    axios.get(`${URL}/api/login`).then((res) => {
-        setIsLoading(false);
-
-        if (res.status === 304) {
-            window.location.replace('/error?message=304');
-        } else {
-            window.location.replace(res.data);
-        }
-    }).catch((error) => {
-        setIsLoading(false);
-
-        // Handle login error
-        if (error.response) {
-            window.location.replace('/error?message=' + encodeURIComponent(error.response.data.message));
-        } else if (error.request) {
-            // The request was made but no response was received
-            window.location = "/error?message=Server is down";
-        } else {
-            // Something happened in setting up the request that triggered an Error
-            window.location.replace('/error?message=' + encodeURIComponent(error.message));
-        }
-    });
-}
-
-const LoginButton = ({ setIsLoading, isLoading }) => {
-    return (
-        <button className="btn btn-success btn-lg s-green" onClick={() => handleLoginButtonClick(setIsLoading, isLoading)} disabled={isLoading}>
-            {isLoading ? "Loading..." : (
-                <>
-                    Sign in with
-                    <br/>
-                    Spotify
-                </>
-            )}
-        </button>
-    );
-}
+import React, {useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
+import axios from 'axios';
+import {DEMO_MODE} from '../utils/demoMode';
 
 export default function Login() {
-    const [isLoading, setIsLoading] = useState(false);
+    const navigate = useNavigate();
+    const [loading, setLoading] = useState(false);
 
-    return(
-        <div>
-            <div>
-                <div className="content-container justify-center" style={{ display: 'flex', flexDirection: 'column' }}>
-                        <div className="text-center">
-                            <div className="sign-in-head">
-                                Visualize your Spotify data
-                            </div>
-                            <div className="query-selection">
-                                <div className="sign-in">
-                                    Sign in to get started.
-                                </div>
-                                <LoginButton setIsLoading={setIsLoading} isLoading={isLoading}/>
-                                <div className="sign-in-policy">
-                                    Data-fy is an archived personal project. A locally configured instance may take a few seconds to load Spotify data.
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-        </div>
-    )
+    async function login() {
+        setLoading(true);
+        try {
+            const response = await axios.get(process.env.REACT_APP_URL + '/api/login', {timeout: 8000});
+            const authorization = new URL(response.data);
+            if (authorization.origin !== 'https://accounts.spotify.com' || authorization.pathname !== '/authorize') {
+                throw new Error('Unexpected authorization endpoint');
+            }
+            window.location.replace(authorization.href);
+        } catch {
+            setLoading(false);
+            navigate('/error?reason=auth');
+        }
+    }
+
+    return (
+        <main className="intro-layout">
+            <div className="text-center">
+                <h1 className="sign-in-head">{DEMO_MODE ? 'Explore a fictional listening account' : 'Visualize your Spotify data'}</h1>
+                {DEMO_MODE ? (
+                    <>
+                        <p className="sign-in">See listening patterns, an annual estimate, and constructive alternatives.</p>
+                        <Link to="/dash?scenario=established" className="btn btn-success btn-lg s-green">
+                            Open demonstration
+                        </Link>
+                        <p className="sign-in-policy">Runs locally. No account or credentials needed.</p>
+                    </>
+                ) : (
+                    <button className="btn btn-success btn-lg s-green" type="button" onClick={login} disabled={loading}>
+                        {loading ? 'Loading…' : 'Sign in with Spotify'}
+                    </button>
+                )}
+            </div>
+        </main>
+    );
 }

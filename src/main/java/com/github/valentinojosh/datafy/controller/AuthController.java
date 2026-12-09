@@ -2,6 +2,10 @@ package com.github.valentinojosh.datafy.controller;
 
 import com.github.valentinojosh.datafy.config.SpotifyApiFactory;
 import org.apache.hc.core5.http.ParseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +20,12 @@ import java.net.URI;
 import java.util.Map;
 
 @RestController
+@Profile("!demo")
+@ConditionalOnProperty(name = "datafy.spotify-live-enabled", havingValue = "true")
 @RequestMapping("/api")
 @CrossOrigin(origins = "${cors.origin}")
 public class AuthController {
+    private static final Logger LOG = LoggerFactory.getLogger(AuthController.class);
     private final SpotifyApiFactory spotifyApiFactory;
 
     @Autowired
@@ -49,7 +56,7 @@ public class AuthController {
     public String userLogin() {
         SpotifyApi spotifyApi = spotifyApiFactory.create();
         AuthorizationCodeUriRequest authorizationCodeUriRequest = spotifyApi.authorizationCodeUri()
-                .scope("user-top-read, user-read-recently-played")
+                .scope("user-top-read user-read-recently-played")
                 .show_dialog(true)
                 .build();
         final URI userUri = authorizationCodeUriRequest.execute();
@@ -63,7 +70,7 @@ public class AuthController {
             final AuthorizationCodeCredentials authorizationCodeCredentials = authorizationCodeRequest.execute();
             return authorizationCodeCredentials.getAccessToken();
         } catch (IOException | SpotifyWebApiException | ParseException e) {
-            System.out.println("Error: " + e.getMessage());
+            LOG.warn("Spotify token exchange failed ({})", e.getClass().getSimpleName());
             return null;
         }
     }
