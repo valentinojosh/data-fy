@@ -19,7 +19,7 @@ The local demonstration exercises the same ranking, enrichment, and estimate pip
 
 ## Interface
 
-The desktop dashboard keeps the Customize controls beside the selected view. The mobile layout places those controls above the content. The captures show the current fictional demonstration. The Spotify logo identifies the original integration, and [InstaFest](https://www.instafest.app/) inspired the frontend design.
+The screenshots show the application’s desktop and mobile interfaces using fictional account data. The responsive dashboard adapts interactive visualizations, artist and track rankings, listening-time estimates, recommendations, and data-selection controls to different screen sizes.
 
 <p align="center">
   <img src="docs/images/data-fy-mobile-dashboard.png" width="280" alt="Datafy mobile genre chart and Customize controls with fictional account data">
@@ -94,18 +94,18 @@ The Spotify routes require `datafy.spotify-live-enabled=true` and are excluded u
 ## Repository layout
 
 ```text
-pom.xml, .mvn/, mvnw*                 Maven build and wrapper
+pom.xml, .mvn/, mvnw*                Maven build and wrapper
 src/main/java/                       Spring API, providers, dashboard and estimator
 src/main/resources/                  Spring settings and configuration metadata
 src/main/ui/                         React client, npm manifests and frontend tests
-src/main/ui/.env.example              Example browser API URL
-src/main/ui/public/_redirects         Netlify SPA routing
+src/main/ui/.env.example             Example browser API URL
+src/main/ui/public/_redirects        Netlify SPA routing
 src/test/                            Backend tests and test configuration
 scripts/                             Windows demo preparation, launch and browser checks
 docs/images/                         Fictional demonstration screenshots
-Dockerfile, src/main/ui/Dockerfile    Backend and React development containers
-app.yaml, src/main/appengine/         Historical App Engine configuration
-.github/workflows/ci.yml              CI configuration
+Dockerfile, src/main/ui/Dockerfile   Backend and React development containers
+app.yaml, src/main/appengine/        Historical App Engine configuration
+.github/workflows/ci.yml             CI configuration
 ```
 
 ## Running locally
@@ -266,7 +266,9 @@ The frontend displays annual minutes and hours, and divides the unrounded annual
 
 ## Deployment history and project status
 
-The original system used a Netlify-hosted React frontend and a Spring Boot backend on Google App Engine Standard. The production profile resolved secrets through Google Cloud Secret Manager. The repository retains the App Engine manifests, Docker definitions, and Netlify's single-page routing rules. The credential-free demonstration is the current way to explore the application locally.
+The original application used a Netlify-hosted React frontend with a Spring Boot backend deployed through Google App Engine Standard. The repository retains the App Engine configuration, Google Cloud Secret Manager integration, Docker packaging, and Netlify SPA routing used by that deployment architecture.
+
+The original hosted deployment is retired, and the application is available for local demonstration using fictional account data. End-to-end OAuth behavior has not been revalidated against a live Spotify application. Before any future redeployment, the OAuth flow and frontend build toolchain should receive a dedicated security and dependency review.
 
 ## Historical evolution
 
