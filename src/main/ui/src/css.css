@@ -575,7 +575,7 @@ hr.one {
     margin: 0 auto;
 }
 
-.estimate-number, .estimate-hours {
+.estimate-number, .estimate-hours, .estimate-daily {
     margin: 0;
 }
 

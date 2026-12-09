@@ -3,9 +3,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 
-const origin = new URL(process.argv[2] || 'http://127.0.0.1:8765');
-const output = path.resolve(process.argv[3] || 'demo-captures');
-const verifyOnly = process.argv.includes('--verify-only');
+const args = process.argv.slice(2);
+const [url = 'http://127.0.0.1:8765', directory = 'demo-captures'] = args.filter(arg => !arg.startsWith('--'));
+const origin = new URL(url);
+const output = path.resolve(directory);
+const verifyOnly = args.includes('--verify-only');
+const recordVideo = !verifyOnly && args.includes('--record-video');
 assert.equal(origin.protocol, 'http:');
 assert.equal(origin.hostname, '127.0.0.1');
 assert.equal(origin.href, origin.origin + '/');
@@ -17,6 +20,7 @@ const network = {requests: 0, dashboardResponses: 0, blocked: [], pageErrors: []
 const views = ['Top Genres', 'Top Artists', 'Top Tracks', 'Listening Summary'];
 const measuredControls = {};
 const measuredGauges = [];
+const verifiedDailyDurations = [];
 let driverVersion;
 const heading = (page, name) => page.getByRole('heading', {name, exact: true});
 const button = (page, name) => page.getByRole('button', {name, exact: true});
@@ -85,10 +89,10 @@ async function checkLayout(page) {
     await assertVisibleBanner(page);
 }
 
-async function screenshot(page, name) {
+async function screenshot(page, name, options = {}) {
     if (!verifyOnly) {
         await checkLayout(page);
-        await page.screenshot({path: path.join(output, name), animations: 'disabled'});
+        await page.screenshot({path: path.join(output, name), animations: 'disabled', ...options});
     }
 }
 
@@ -97,6 +101,17 @@ async function changeScenario(page, scenario, account) {
     await page.getByLabel('Account scenario').selectOption(scenario);
     assert.equal((await result).status(), 200);
     await page.getByText(account, {exact: true}).waitFor();
+}
+
+async function verifyDailyDuration(page, scenario, expected) {
+    const daily = page.locator('.estimate-daily');
+    if (expected === null) {
+        assert.equal(await daily.count(), 0);
+    } else {
+        await page.getByText('Estimated daily listening: ' + expected, {exact: true}).waitFor();
+        assert.equal(await daily.evaluate(line => line.previousElementSibling?.className), 'estimate-hours');
+    }
+    verifiedDailyDurations.push({scenario, duration: expected});
 }
 
 async function measureControls(page, scenario, view) {
@@ -136,9 +151,10 @@ async function verifyGauge(page, minutes, color) {
     const gauge = page.getByRole('meter', {name: 'Listening awareness gauge'});
     const shape = gauge.locator('.apexcharts-radialbar-slice-0');
     await shape.waitFor({state: 'attached'});
-    const [max, value, drawn] = await Promise.all([
+    const [max, value, valueText, drawn] = await Promise.all([
         gauge.getAttribute('aria-valuemax'),
         gauge.getAttribute('aria-valuenow'),
+        gauge.getAttribute('aria-valuetext'),
         shape.evaluate(arc => ({
             angle: Number(arc.getAttribute('data:angle')),
             series: Number(arc.getAttribute('data:value')),
@@ -147,6 +163,8 @@ async function verifyGauge(page, minutes, color) {
         }))
     ]);
     assert.equal(max, '25000');
+    assert.equal(valueText, new Intl.NumberFormat('en', {maximumFractionDigits: 0}).format(minutes) +
+        ' estimated minutes on a 25,000-minute reference');
     assert.ok(Math.abs(Number(value) - Math.min(minutes, 25000)) < 0.02);
     const percent = Math.min(minutes / 25000, 1) * 100;
     assert.ok(Math.abs(drawn.series - percent) < 0.02);
@@ -164,15 +182,17 @@ async function verifyGaugeBoundaries(browser) {
     let estimate;
     // Inject individual fictional amounts into the actual UI to exercise the SVG boundaries.
     await page.route(fixtureUrl, route => route.fulfill({json: {...fixture, minutes: estimate}}));
-    for (const [minutes, color] of [
-        [2500,'rgb(43, 146, 76)'], [5000,'rgb(55, 151, 77)'], [12500,'rgb(190, 146, 15)'],
-        [17500,'rgb(223, 116, 40)'], [20000,'rgb(211, 68, 49)'], [25000,'rgb(156, 35, 46)'],
-        [50000,'rgb(156, 35, 46)']
+    for (const [minutes, color, daily] of [
+        [2500, 'rgb(43, 146, 76)', '7 minutes'], [5000, 'rgb(55, 151, 77)', '14 minutes'],
+        [12500, 'rgb(190, 146, 15)', '34 minutes'], [17500, 'rgb(223, 116, 40)', '48 minutes'],
+        [20000, 'rgb(211, 68, 49)', '55 minutes'], [25000, 'rgb(156, 35, 46)', '1 hour 8 minutes'],
+        [50000, 'rgb(156, 35, 46)', '2 hours 17 minutes']
     ]) {
         estimate = minutes;
         await page.goto(origin.origin + '/dash?scenario=established');
         await button(page, 'Listening Summary').click();
         await verifyGauge(page, minutes, color);
+        await verifyDailyDuration(page, 'injected annual minutes ' + minutes, daily);
         await page.getByText(new Intl.NumberFormat('en').format(minutes), {exact:true}).waitFor();
     }
     await context.close();
@@ -207,12 +227,16 @@ async function verifyDesktop(browser) {
     await button(page, 'Listening Summary').click();
     await page.getByText('21,247', {exact: true}).waitFor();
     await page.getByText('About 354.1 hours', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'established', '58 minutes');
+    assert.equal(await page.locator('.estimate-panel .panel-note').count(), 0);
+    assert.equal(await page.getByText('An approximation from ranked track lengths, scaled to a year. Actual playback time may differ.', {exact: true}).count(), 0);
+    assert.equal(await page.getByText('The gauge uses a 25,000-minute reference.', {exact: true}).count(), 0);
     await heading(page, 'Listening-based recommendations').waitFor();
     assert.equal(await button(page, 'Learn something').getAttribute('aria-pressed'), 'true');
     await page.getByText('Try a lesson in a language you want to practice.', {exact: true}).waitFor();
     await verifyGauge(page, 21247.2, 'rgb(195, 57, 51)');
     await measureControls(page, 'established', 'Listening Summary');
-    await screenshot(page, 'data-fy-listening-summary.png');
+    await screenshot(page, 'data-fy-listening-summary.png', {fullPage: true});
     await button(page, 'Take a media break').click();
     await page.getByText('Read a few pages, take a quiet walk, or stretch.', {exact:true}).waitFor();
     await button(page, 'Learn something').click();
@@ -222,11 +246,15 @@ async function verifyDesktop(browser) {
     await checkAllViews(page, 'sparse');
     await button(page, 'Top Artists').click();
     assert.equal(await page.getByRole('row').count(), 1);
+    await button(page, 'Listening Summary').click();
+    await page.getByText('125', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'sparse', '0 minutes');
     await changeScenario(page, 'empty', 'Tavi Dune');
     await checkAllViews(page, 'empty');
     await page.getByText('No genres to rank yet.', {exact: true}).waitFor();
     await button(page, 'Listening Summary').click();
     await page.getByText('Not enough ranked tracks to calculate an estimate.', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'empty', null);
     await changeScenario(page, 'partial', 'Lin Vale');
     await checkAllViews(page, 'partial');
     await page.getByText('Genre rankings are unavailable.', {exact: true}).waitFor();
@@ -239,11 +267,13 @@ async function verifyDesktop(browser) {
     await page.goto(origin.origin + '/dash?scenario=zero');
     await button(page, 'Listening Summary').click();
     await page.getByText('About 0 hours', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'zero', '0 minutes');
     await verifyGauge(page, 0, 'rgb(31, 140, 75)');
 
     await page.goto(origin.origin + '/dash?scenario=malformed');
     await button(page, 'Listening Summary').click();
     await page.getByText('The listening estimate is unavailable.', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'unavailable', null);
     assert.equal(await page.getByRole('meter').count(), 0);
 
     const oauthCalls = [];
@@ -290,6 +320,7 @@ async function verifyMobile(browser) {
     await screenshot(page, 'data-fy-mobile-dashboard.png');
     await button(page, 'Listening Summary').click();
     await page.getByText('About 354.1 hours', {exact: true}).waitFor();
+    await verifyDailyDuration(page, 'mobile established', '58 minutes');
     await button(page, 'Faith-based learning').click();
     await page.getByText('Set aside a few minutes for reading or reflection.', {exact: true}).waitFor();
     await checkLayout(page);
@@ -340,14 +371,14 @@ async function record(browser) {
         await verifyDesktop(browser);
         await verifyMobile(browser);
         await verifyGaugeBoundaries(browser);
-        if (!verifyOnly) {
+        if (recordVideo) {
             await record(browser);
         }
         assert.deepEqual(network.blocked, []);
         assert.deepEqual(network.pageErrors, []);
         assert.ok(network.dashboardResponses >= 9);
-        const evidence = {browser: driverVersion, desktopSize, mobileSize, verifyOnly, ...network,
-            measuredControls, measuredGauges, demoCallbackBlocked: true};
+        const evidence = {browser: driverVersion, desktopSize, mobileSize, verifyOnly, recordVideo, ...network,
+            measuredControls, measuredGauges, verifiedDailyDurations, demoCallbackBlocked: true};
         await fs.writeFile(path.join(output, 'browser-verification.json'), JSON.stringify(evidence, null, 2));
         console.log(JSON.stringify(evidence, null, 2));
     } finally {

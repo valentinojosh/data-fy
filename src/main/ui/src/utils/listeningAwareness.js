@@ -14,6 +14,23 @@ export function estimatedHours(minutes) {
     return Number.isFinite(minutes) && minutes >= 0 ? minutes / 60 : null;
 }
 
+export function estimatedDailyDuration(annualMinutes) {
+    if (!Number.isFinite(annualMinutes) || annualMinutes < 0) {
+        return null;
+    }
+    const dailyMinutes = Math.round(annualMinutes / 365);
+    const hours = Math.floor(dailyMinutes / 60);
+    const minutes = dailyMinutes % 60;
+    const duration = [];
+    if (hours) {
+        duration.push(hours + (hours === 1 ? ' hour' : ' hours'));
+    }
+    if (minutes || !hours) {
+        duration.push(minutes + (minutes === 1 ? ' minute' : ' minutes'));
+    }
+    return duration.join(' ');
+}
+
 export function listeningGauge(minutes) {
     if (estimatedHours(minutes) === null) {
         return null;

@@ -1,7 +1,7 @@
 import React, {useState} from "react";
 import ReactApexChart from "react-apexcharts";
 import MediaArtwork from "./MediaArtwork";
-import {estimatedHours, GAUGE_REFERENCE_MINUTES, listeningGauge} from "../utils/listeningAwareness";
+import {estimatedDailyDuration, estimatedHours, GAUGE_REFERENCE_MINUTES, listeningGauge} from "../utils/listeningAwareness";
 import {DEMO_MODE} from "../utils/demoMode";
 
 const ACTIVITIES = {
@@ -78,10 +78,9 @@ export default function Wrapped({artists, tracks, minutes, estimateStatus}) {
                         </div>
                         <p className="estimate-number"><strong>{wholeNumber.format(minutes)}</strong> minutes</p>
                         <p className="estimate-hours">About {decimal.format(hours)} hours</p>
+                        <p className="estimate-daily">Estimated daily listening: {estimatedDailyDuration(minutes)}</p>
                     </>
                 )}
-                <p className="panel-note">An approximation from ranked track lengths, scaled to a year. Actual playback time may differ.</p>
-                {gauge && <p className="panel-note">The gauge uses a 25,000-minute reference.</p>}
             </section>
             {DEMO_MODE && (
                 <section className="listening-options" aria-labelledby="listening-options-heading">

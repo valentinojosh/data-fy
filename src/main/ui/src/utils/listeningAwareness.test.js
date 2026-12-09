@@ -1,4 +1,4 @@
-import {GAUGE_REFERENCE_MINUTES, estimatedHours, listeningGauge} from './listeningAwareness';
+import {GAUGE_REFERENCE_MINUTES, estimatedDailyDuration, estimatedHours, listeningGauge} from './listeningAwareness';
 
 test.each([
     [0, 0, 'rgb(31, 140, 75)'],
@@ -24,3 +24,28 @@ test('only the fill clamps and equivalent hours still use the actual value', () 
     expect(listeningGauge(50000).percent).toBe(100);
     expect(estimatedHours(50000)).toBeCloseTo(833.3333);
 });
+
+test.each([
+    [0, '0 minutes'],
+    [1, '0 minutes'],
+    [365, '1 minute'],
+    [2500, '7 minutes'],
+    [5000, '14 minutes'],
+    [21247.2, '58 minutes'],
+    [21717.49, '59 minutes'],
+    [21717.5, '1 hour'],
+    [21900, '1 hour'],
+    [22265, '1 hour 1 minute'],
+    [25000, '1 hour 8 minutes'],
+    [43800, '2 hours'],
+    [44165, '2 hours 1 minute'],
+    [50000, '2 hours 17 minutes'],
+    [100000, '4 hours 34 minutes']
+])('formats the daily average for %p annual minutes', (annualMinutes, expected) => {
+    expect(estimatedDailyDuration(annualMinutes)).toBe(expected);
+});
+
+test.each([undefined, null, NaN, Infinity, -Infinity, -1, '365', false, []])(
+    'omits the daily average for %p',
+    annualMinutes => expect(estimatedDailyDuration(annualMinutes)).toBeNull()
+);
