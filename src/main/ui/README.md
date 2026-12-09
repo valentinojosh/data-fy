@@ -1,5 +1,7 @@
 # Data-fy frontend
 
-The React client uses React Router, Bootstrap and ApexCharts. See the [project README](../../../README.md) for the loopback demo build, launch and screenshot steps.
+The React client uses React Router, Bootstrap, Axios, and ApexCharts. For prerequisites, API origins, the frontend container, and the credential-free demonstration, see the [project README](../../../README.md).
 
-From this directory, use `npm ci` to install locked dependencies and `npm test -- --watchAll=false` for the frontend tests. Set `REACT_APP_DEMO=true` and `INLINE_RUNTIME_CHUNK=false` before the demonstration production build. Serve that build through the Spring demo profile so the static UI and `/api/demo` share one origin.
+For ordinary development in this directory, use the API URL from `.env.example`, keep `REACT_APP_DEMO` unset or `false`, and run `npm ci` followed by `npm start`. The [frontend development instructions](../../../README.md#frontend-development) show how to keep the browser on the expected loopback origin.
+
+Use `npm test -- --watchAll=false` for the test suite and `npm run build` for an ordinary production bundle. The [demo preparation workflow](../../../README.md#local-demonstration) builds a separate frontend with `REACT_APP_DEMO=true` and `INLINE_RUNTIME_CHUNK=false` and serves it through the Spring demo profile.
