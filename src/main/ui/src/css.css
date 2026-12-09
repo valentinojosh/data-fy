@@ -412,7 +412,7 @@ hr.one {
 .content-container.dashboard-layout {
     max-width: 1320px;
     min-height: 0;
-    margin: auto;
+    margin: 0 auto;
     gap: 1.5rem;
     justify-content: center;
     align-items: start;
@@ -467,8 +467,9 @@ hr.one {
     color: #163e2b;
     background: #e1f1e6;
     border-color: #65a482;
-    font-weight: 650;
 }
+
+.choice-buttons button[aria-pressed="true"] { font-weight: 650; }
 
 .demo-account {
     text-align: left;

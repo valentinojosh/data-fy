@@ -14,6 +14,9 @@ const banner = 'Demonstration — Fictional Account Data';
 const desktopSize = {width: 1440, height: 900};
 const mobileSize = {width: 390, height: 844};
 const network = {requests: 0, dashboardResponses: 0, blocked: [], pageErrors: []};
+const views = ['Top Genres', 'Top Artists', 'Top Tracks', 'Listening Summary'];
+const measuredControls = {};
+const measuredGauges = [];
 let driverVersion;
 const heading = (page, name) => page.getByRole('heading', {name, exact: true});
 const button = (page, name) => page.getByRole('button', {name, exact: true});
@@ -96,15 +99,97 @@ async function changeScenario(page, scenario, account) {
     await page.getByText(account, {exact: true}).waitFor();
 }
 
+async function measureControls(page, scenario, view) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    const controls = [
+        ['Fictional account label', page.locator('.demo-account span')],
+        ['Account name', page.locator('.demo-account strong')],
+        ['Scenario selector', page.getByLabel('Account scenario')],
+        ['Customize', heading(page, 'Customize')],
+        ...views.map(name => [name, button(page, name)])
+    ];
+    const positions = {};
+    for (const [name, locator] of controls) {
+        const box = await locator.boundingBox();
+        assert.ok(box, scenario + ': missing ' + name);
+        positions[name] = {x: box.x, y: box.y};
+    }
+    const existing = measuredControls[scenario] ??= {};
+    for (const [name, prior] of Object.entries(existing['Top Genres'] ?? positions)) {
+        assert.ok(Math.abs(prior.x - positions[name].x) <= 2 && Math.abs(prior.y - positions[name].y) <= 2,
+            [scenario, view, name, 'moved from', JSON.stringify(prior), 'to', JSON.stringify(positions[name])].join(' '));
+    }
+    existing[view] = positions;
+}
+
+async function checkAllViews(page, scenario) {
+    for (const view of views) {
+        await button(page, view).click();
+        await heading(page, view).waitFor();
+        await measureControls(page, scenario, view);
+    }
+    await button(page, 'Top Genres').click();
+}
+
+async function verifyGauge(page, minutes, color) {
+    const gauge = page.getByRole('meter', {name: 'Listening awareness gauge'});
+    const shape = gauge.locator('.apexcharts-radialbar-slice-0');
+    await shape.waitFor({state: 'attached'});
+    const [max, value, drawn] = await Promise.all([
+        gauge.getAttribute('aria-valuemax'),
+        gauge.getAttribute('aria-valuenow'),
+        shape.evaluate(arc => ({
+            angle: Number(arc.getAttribute('data:angle')),
+            series: Number(arc.getAttribute('data:value')),
+            color: getComputedStyle(arc).stroke,
+            length: arc.getTotalLength()
+        }))
+    ]);
+    assert.equal(max, '25000');
+    assert.ok(Math.abs(Number(value) - Math.min(minutes, 25000)) < 0.02);
+    const percent = Math.min(minutes / 25000, 1) * 100;
+    assert.ok(Math.abs(drawn.series - percent) < 0.02);
+    assert.equal(drawn.angle, Math.round(percent * 1.8));
+    assert.equal(drawn.color, color);
+    assert.ok(minutes ? drawn.length > 0 : drawn.length < 1);
+    measuredGauges.push({minutes, ...drawn});
+}
+
+async function verifyGaugeBoundaries(browser) {
+    const context = await localContext(browser, desktopSize);
+    const page = await context.newPage();
+    const fixtureUrl = origin.origin + '/api/demo/established/data';
+    const fixture = await (await page.request.get(fixtureUrl)).json();
+    let estimate;
+    // Inject individual fictional amounts into the actual UI to exercise the SVG boundaries.
+    await page.route(fixtureUrl, route => route.fulfill({json: {...fixture, minutes: estimate}}));
+    for (const [minutes, color] of [
+        [2500,'rgb(43, 146, 76)'], [5000,'rgb(55, 151, 77)'], [12500,'rgb(190, 146, 15)'],
+        [17500,'rgb(223, 116, 40)'], [20000,'rgb(211, 68, 49)'], [25000,'rgb(156, 35, 46)'],
+        [50000,'rgb(156, 35, 46)']
+    ]) {
+        estimate = minutes;
+        await page.goto(origin.origin + '/dash?scenario=established');
+        await button(page, 'Listening Summary').click();
+        await verifyGauge(page, minutes, color);
+        await page.getByText(new Intl.NumberFormat('en').format(minutes), {exact:true}).waitFor();
+    }
+    await context.close();
+}
+
 async function verifyDesktop(browser) {
     const context = await localContext(browser, desktopSize);
     const page = await context.newPage();
     await enter(page);
     await checkLayout(page);
+    await measureControls(page, 'established', 'Top Genres');
     await screenshot(page, 'data-fy-top-genres.png');
 
     await button(page, 'Top Artists').click();
     await page.getByText('1. Luma Wren', {exact: true}).waitFor();
+    assert.equal(await page.locator('a:has(.media-artwork)').count(), 0);
+    await measureControls(page, 'established', 'Top Artists');
     await screenshot(page, 'data-fy-top-artists.png');
     await button(page, '6 months').focus();
     await page.keyboard.press('Enter');
@@ -113,6 +198,8 @@ async function verifyDesktop(browser) {
 
     await button(page, 'Top Tracks').click();
     await page.getByRole('rowheader', {name: /^1\. Signs of Spring/}).waitFor();
+    assert.equal(await page.locator('a:has(.media-artwork)').count(), 0);
+    await measureControls(page, 'established', 'Top Tracks');
     await screenshot(page, 'data-fy-top-tracks.png');
     await button(page, '1 year').click();
     await page.getByRole('rowheader', {name: /^1\. A Window Left Open/}).waitFor();
@@ -120,19 +207,28 @@ async function verifyDesktop(browser) {
     await button(page, 'Listening Summary').click();
     await page.getByText('21,247', {exact: true}).waitFor();
     await page.getByText('About 354.1 hours', {exact: true}).waitFor();
-    await heading(page, 'Recommended tracks').waitFor();
-    await button(page, 'Learn something').click();
+    await heading(page, 'Listening-based recommendations').waitFor();
+    assert.equal(await button(page, 'Learn something').getAttribute('aria-pressed'), 'true');
     await page.getByText('Try a lesson in a language you want to practice.', {exact: true}).waitFor();
+    await verifyGauge(page, 21247.2, 'rgb(195, 57, 51)');
+    await measureControls(page, 'established', 'Listening Summary');
     await screenshot(page, 'data-fy-listening-summary.png');
+    await button(page, 'Take a media break').click();
+    await page.getByText('Read a few pages, take a quiet walk, or stretch.', {exact:true}).waitFor();
+    await button(page, 'Learn something').click();
+    assert.equal(await button(page, 'Learn something').getAttribute('aria-pressed'), 'true');
 
     await changeScenario(page, 'sparse', 'Iona Rill');
+    await checkAllViews(page, 'sparse');
     await button(page, 'Top Artists').click();
     assert.equal(await page.getByRole('row').count(), 1);
     await changeScenario(page, 'empty', 'Tavi Dune');
+    await checkAllViews(page, 'empty');
     await page.getByText('No genres to rank yet.', {exact: true}).waitFor();
     await button(page, 'Listening Summary').click();
     await page.getByText('Not enough ranked tracks to calculate an estimate.', {exact: true}).waitFor();
     await changeScenario(page, 'partial', 'Lin Vale');
+    await checkAllViews(page, 'partial');
     await page.getByText('Genre rankings are unavailable.', {exact: true}).waitFor();
     await button(page, 'Top Tracks').click();
     await button(page, '6 months').click();
@@ -143,10 +239,22 @@ async function verifyDesktop(browser) {
     await page.goto(origin.origin + '/dash?scenario=zero');
     await button(page, 'Listening Summary').click();
     await page.getByText('About 0 hours', {exact: true}).waitFor();
+    await verifyGauge(page, 0, 'rgb(31, 140, 75)');
 
     await page.goto(origin.origin + '/dash?scenario=malformed');
     await button(page, 'Listening Summary').click();
     await page.getByText('The listening estimate is unavailable.', {exact: true}).waitFor();
+    assert.equal(await page.getByRole('meter').count(), 0);
+
+    const oauthCalls = [];
+    page.on('request', request => {
+        if (['/api/login', '/api/token'].includes(new URL(request.url()).pathname)) {
+            oauthCalls.push(new URL(request.url()).pathname);
+        }
+    });
+    await page.goto(origin.origin + '/auth-callback?code=fictional-verification');
+    await heading(page, 'Access unavailable').waitFor();
+    assert.deepEqual(oauthCalls, []);
 
     await page.goto(origin.origin + '/dash?scenario=denied');
     await heading(page, 'Access unavailable').waitFor();
@@ -211,7 +319,8 @@ async function record(browser) {
         await button(page, 'Listening Summary').click();
         await page.getByText('About 354.1 hours', {exact: true}).waitFor();
         await page.waitForTimeout(4000);
-        await button(page, 'Learn something').click();
+        assert.equal(await button(page, 'Learn something').getAttribute('aria-pressed'), 'true');
+        await button(page, 'Take a media break').click();
         await page.waitForTimeout(4900);
         await assertVisibleBanner(page);
     } finally {
@@ -230,13 +339,15 @@ async function record(browser) {
     try {
         await verifyDesktop(browser);
         await verifyMobile(browser);
+        await verifyGaugeBoundaries(browser);
         if (!verifyOnly) {
             await record(browser);
         }
         assert.deepEqual(network.blocked, []);
         assert.deepEqual(network.pageErrors, []);
         assert.ok(network.dashboardResponses >= 9);
-        const evidence = {browser: driverVersion, desktopSize, mobileSize, verifyOnly, ...network};
+        const evidence = {browser: driverVersion, desktopSize, mobileSize, verifyOnly, ...network,
+            measuredControls, measuredGauges, demoCallbackBlocked: true};
         await fs.writeFile(path.join(output, 'browser-verification.json'), JSON.stringify(evidence, null, 2));
         console.log(JSON.stringify(evidence, null, 2));
     } finally {

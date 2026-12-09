@@ -1,7 +1,7 @@
 import React, {useState} from "react";
 import ReactApexChart from "react-apexcharts";
 import MediaArtwork from "./MediaArtwork";
-import {estimatedHours} from "../utils/listeningAwareness";
+import {estimatedHours, GAUGE_REFERENCE_MINUTES, listeningGauge} from "../utils/listeningAwareness";
 import {DEMO_MODE} from "../utils/demoMode";
 
 const ACTIVITIES = {
@@ -46,15 +46,16 @@ function MediaStrip({heading, entries, track = false}) {
 }
 
 export default function Wrapped({artists, tracks, minutes, estimateStatus}) {
-    const [choice, setChoice] = useState('offline');
+    const [choice, setChoice] = useState('learning');
     const hours = estimatedHours(minutes);
+    const gauge = listeningGauge(minutes);
     const options = {
         chart: {type: 'radialBar', sparkline: {enabled: true}, animations: {enabled: false}},
         plotOptions: {radialBar: {
             startAngle: -90, endAngle: 90, track: {background: '#e7e7e7'},
             dataLabels: {name: {show: false}, value: {offsetY: -2, fontSize: '22px', show: false}}
         }},
-        fill: {colors: ['#22C55E']}
+        fill: {type: 'solid', colors: [gauge?.color]}
     };
 
     return (
@@ -67,20 +68,25 @@ export default function Wrapped({artists, tracks, minutes, estimateStatus}) {
                     </p>
                 ) : (
                     <>
-                        <div className="estimate-chart" aria-hidden="true">
-                            <ReactApexChart options={options} series={[Math.min(100, minutes / 109200 * 100)]}
-                                            type="radialBar" height={132}/>
+                        <div className="estimate-chart" role="meter" aria-label="Listening awareness gauge"
+                             aria-valuemin={0} aria-valuemax={GAUGE_REFERENCE_MINUTES}
+                             aria-valuenow={Math.min(minutes, GAUGE_REFERENCE_MINUTES)}
+                             aria-valuetext={wholeNumber.format(minutes) + ' estimated minutes on a 25,000-minute reference'}>
+                            <div aria-hidden="true">
+                                <ReactApexChart options={options} series={[gauge.percent]} type="radialBar" height={132}/>
+                            </div>
                         </div>
                         <p className="estimate-number"><strong>{wholeNumber.format(minutes)}</strong> minutes</p>
                         <p className="estimate-hours">About {decimal.format(hours)} hours</p>
                     </>
                 )}
                 <p className="panel-note">An approximation from ranked track lengths, scaled to a year. Actual playback time may differ.</p>
+                {gauge && <p className="panel-note">The gauge uses a 25,000-minute reference.</p>}
             </section>
             {DEMO_MODE && (
                 <section className="listening-options" aria-labelledby="listening-options-heading">
                     <h2 id="listening-options-heading">Constructive alternatives</h2>
-                    <p>Choose what fits a moment when you might otherwise listen to music.</p>
+                    <p>Consider listening to less music and using some of that time for learning, reflection, or other meaningful activities.</p>
                     <div className="choice-buttons" role="group" aria-label="Alternatives">
                         {Object.entries(ACTIVITIES).map(([id, activity]) => (
                             <button key={id} type="button" aria-pressed={choice === id} onClick={() => setChoice(id)}>
@@ -92,7 +98,7 @@ export default function Wrapped({artists, tracks, minutes, estimateStatus}) {
                 </section>
             )}
             <MediaStrip heading="Top artists · 4 weeks" entries={artists}/>
-            <MediaStrip heading="Recommended tracks" entries={tracks} track/>
+            <MediaStrip heading="Listening-based recommendations" entries={tracks} track/>
         </div>
     );
 }
