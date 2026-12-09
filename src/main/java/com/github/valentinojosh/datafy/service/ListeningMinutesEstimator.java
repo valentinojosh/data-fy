@@ -15,6 +15,10 @@ public class ListeningMinutesEstimator {
     }
 
     public float estimateAnnualMinutes(DurationPageFetcher pageFetcher) throws Exception {
+        return estimateAnnual(pageFetcher).minutes();
+    }
+
+    public Estimate estimateAnnual(DurationPageFetcher pageFetcher) throws Exception {
         long totalDurationMs = 0;
         int offset = 0;
         int tracksCounted = 0;
@@ -38,6 +42,8 @@ public class ListeningMinutesEstimator {
             }
         }
 
-        return (totalDurationMs / MILLISECONDS_PER_MINUTE) * WEEKS_PER_YEAR;
+        return new Estimate((totalDurationMs / MILLISECONDS_PER_MINUTE) * WEEKS_PER_YEAR, tracksCounted);
     }
+
+    public record Estimate(float minutes, int tracksCounted) {}
 }

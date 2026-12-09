@@ -1,11 +1,13 @@
 package com.github.valentinojosh.datafy.config;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import se.michaelthelin.spotify.SpotifyApi;
 import se.michaelthelin.spotify.SpotifyHttpManager;
 
 @Component
+@Profile("!demo")
 public class SpotifyApiFactory {
     private final SecretsManager secretsManager;
     private final String clientId;

@@ -1,172 +1,139 @@
 import React, {useEffect, useState} from "react";
+import {useNavigate, useSearchParams} from "react-router-dom";
 import axios from "axios";
 import ArtistTable from "./ArtistTable";
 import Genres from "./Genres";
 import TrackTable from "./TrackTable";
 import Wrapped from "./Wrapped";
-import {containsNullOrZero} from "../utils/dataValidation";
+import {clearLiveSession, DEMO_MODE, DEMO_SCENARIOS, demoDataUrl} from "../utils/demoMode";
+import {parseDashboard} from "../utils/dataValidation";
+
+const VIEWS = {genres: 'Top Genres', artists: 'Top Artists', tracks: 'Top Tracks', summary: 'Listening Summary'};
+const PERIODS = {Short: '4 weeks', Medium: '6 months', Long: '1 year'};
+
+function Options({label, values, selected, onSelect}) {
+    return (
+        <div className="query-selection dashboard-options">
+            <div className="query-selection-header">{label}</div>
+            <div className="query-selection-options" role="group" aria-label={label}>
+                {Object.entries(values).map(([id, name]) => (
+                    <button key={id} type="button" aria-pressed={selected === id} onClick={() => onSelect(id)}>
+                        {name}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function DashboardData({scenario, onScenario}) {
+    const navigate = useNavigate();
+    const [data, setData] = useState(null);
+    const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
+    const [view, setView] = useState('genres');
+    const [artistPeriod, setArtistPeriod] = useState('Short');
+    const [trackPeriod, setTrackPeriod] = useState('Short');
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const options = {signal: controller.signal, timeout: 8000};
+        const api = process.env.REACT_APP_URL;
+        if (!DEMO_MODE) {
+            const token = localStorage.getItem('spotify_token');
+            if (!token) {
+                navigate('/error?reason=auth', {replace: true});
+                return () => controller.abort();
+            }
+            options.headers = {Authorization: 'Bearer ' + token};
+        }
+
+        axios.get(DEMO_MODE ? demoDataUrl(scenario) : api + '/api/data', options)
+            .then(response => {
+                if (!controller.signal.aborted) {
+                    setData(parseDashboard(response.data));
+                }
+            }).catch(failure => {
+                if (controller.signal.aborted) {
+                    return;
+                }
+                if ([401, 403].includes(failure.response?.status)) {
+                    if (!DEMO_MODE) {
+                        clearLiveSession();
+                    }
+                    navigate('/error?reason=auth', {replace: true});
+                    return;
+                }
+                setError(failure instanceof TypeError
+                    ? 'The dashboard received an unexpected response.'
+                    : 'The dashboard could not be loaded.');
+            });
+        return () => controller.abort();
+    }, [attempt, navigate, scenario]);
+
+    if (error) {
+        return (
+            <main className="dashboard-status">
+                <h1>Dashboard unavailable</h1>
+                <p role="alert">{error}</p>
+                <button className="btn btn-success s-green" type="button" onClick={() => {
+                    setError('');
+                    setAttempt(value => value + 1);
+                }}>Try again</button>
+            </main>
+        );
+    }
+    if (!data) {
+        return <main className="dashboard-status" role="status">Loading dashboard…</main>;
+    }
+
+    return (
+        <main className="content-container dashboard-layout">
+            <aside className="right-content" aria-label="Dashboard controls">
+                <div className="options-container">
+                    {DEMO_MODE && (
+                        <div className="demo-account">
+                            <span>Fictional account</span>
+                            <strong>{({sparse: 'Iona Rill', empty: 'Tavi Dune'})[scenario] ?? 'Lin Vale'}</strong>
+                            <label htmlFor="demo-scenario">Account scenario</label>
+                            <select id="demo-scenario" className="form-select" value={scenario}
+                                    onChange={event => onScenario(event.target.value)}>
+                                {!Object.hasOwn(DEMO_SCENARIOS, scenario) && <option value={scenario}>Test scenario</option>}
+                                {Object.entries(DEMO_SCENARIOS).map(([value, label]) => (
+                                    <option key={value} value={value}>{label}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+                    <h2 className="customize">Customize</h2>
+                    <Options label="Data selection" values={VIEWS} selected={view} onSelect={setView}/>
+                    {view === 'artists' && (
+                        <Options label="Artist affinity period" values={PERIODS} selected={artistPeriod} onSelect={setArtistPeriod}/>
+                    )}
+                    {view === 'tracks' && (
+                        <Options label="Track affinity period" values={PERIODS} selected={trackPeriod} onSelect={setTrackPeriod}/>
+                    )}
+                </div>
+            </aside>
+            <section className="left-content dashboard-panel" aria-labelledby="dashboard-panel-title">
+                <h1 id="dashboard-panel-title">{VIEWS[view]}</h1>
+                {view === 'artists' && <ArtistTable data={data['artists' + artistPeriod]}/>}
+                {view === 'tracks' && <TrackTable data={data['tracks' + trackPeriod]}/>}
+                {view === 'genres' && <Genres data={data.topSixGenres}/>}
+                {view === 'summary' && (
+                    <Wrapped artists={data.artistsShort} tracks={data.recommendations} minutes={data.minutes}
+                             estimateStatus={data.estimateStatus}/>
+                )}
+            </section>
+        </main>
+    );
+}
 
 export default function Dash() {
-    const [objectData, setObjectData] = useState([]);
-    const [artists, setArtists] = useState([]);
-    const [genres, setGenres] = useState([]);
-    const [tracks, setTracks] = useState([]);
-    const [recommendations, setRecommendations] = useState([]);
-    const [dataSelection, setDataSelection] = useState('btngenres');
-    const [artistSelection, setArtistSelection] = useState('Short');
-    const [trackSelection, setTrackSelection] = useState('Short');
-    const [minutes, setMinutes] = useState(0);
-    const URL = process.env.REACT_APP_URL;
-
-    const handleDataSelection = (id) => {
-        setDataSelection(id);
-    }
-
-    const handleArtistSelection = (id) => {
-        let arrayName = `artists${id}`;
-        setArtistSelection(id);
-        setArtists(objectData[arrayName]);
-    }
-
-    const handleTrackSelection = (id) => {
-        let arrayName = `tracks${id}`;
-        setTrackSelection(id);
-        setTracks(objectData[arrayName]);
-    }
-
-    const handleObjectData = (data) => {
-        // Check if the data contains any null or 0 value
-        if (containsNullOrZero(data)) {
-            window.location = "/error?message=Error occurred in Spotify data. Account may not have enough data, missing data in certain locations, or other unknown issue.";
-            return;
-        }
-
-        setObjectData(data)
-        setArtists(data['artistsShort'])
-        setGenres(data['topSixGenres'])
-        setTracks(data['tracksShort'])
-        setRecommendations(data['recommendations'])
-        setMinutes(data['minutes'])
-    }
-
-    // Initial use effect upon load of dash
-    // Disabling dependency check because URL is constant and effect should only run on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    useEffect(() => {
-        const accessToken = localStorage.getItem('spotify_token');
-
-        if (!accessToken){
-            window.location = "/error?message=Authentication issue";
-        }
-
-        let storedData = null;
-        if (localStorage.getItem("objectData")) {
-        try {
-            storedData = JSON.parse(localStorage.getItem("objectData"));
-            console.log("data:");
-            console.log(storedData);
-        } catch (error) {
-            console.error("Error parsing objectData from localStorage:", error);
-        }
-        }
-
-        if (accessToken && !(localStorage.getItem("objectData"))) {
-            axios.get(`${URL}/api/data`, {
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`
-                }
-            })
-                .then(res => {
-                    localStorage.setItem("objectData", JSON.stringify(res.data));
-                    console.log(res.data)
-                    handleObjectData(res.data);
-                })
-                .catch(error => {
-                    console.log("error in getting object data:", error)
-                });
-        } else if (accessToken && storedData){
-            console.log(storedData);
-            handleObjectData(storedData);
-        } else {
-            console.error('Access token is not available.');
-            // Handle the scenario where the access token is not available
-        }
-        // eslint-disable-next-line
-    },[])
-
-    return  (
-        <div>
-            {!localStorage.getItem("objectData") ?
-                <div className="loading-container"><div className="customize">Loading...</div></div>:
-                <div className="content-container">
-                    <div className="left-content">
-                        {dataSelection === 'btnartists' ? <ArtistTable data={artists}/> :
-                            dataSelection === 'btngenres' ? <Genres data={genres}/> :
-                                dataSelection === 'btnsongs' ? <TrackTable data={tracks}/> :
-                                    <Wrapped artists={artists} tracks={recommendations} minutes={minutes}/>}
-                    </div>
-                    <div className="right-content">
-                        <div className="options-container">
-                            <div className="customize">
-                                Customize
-                            </div>
-                            <div className="query-selection">
-                                <div className="query-selection-header">
-                                    Data Selection
-                                </div>
-                                <div className="query-selection-options">
-                                    <button id='btngenres' style={{textDecoration: dataSelection === 'btngenres' ? 'underline' : 'none'}}
-                                            onClick={() => handleDataSelection('btngenres')}>
-                                        Top Genres</button>
-                                    <button id='btnartists' style={{textDecoration: dataSelection === 'btnartists' ? 'underline' : 'none'}}
-                                                          onClick={() => handleDataSelection('btnartists')}>
-                                        Top Artists</button>
-                                    <button id='btnsongs' style={{textDecoration: dataSelection === 'btnsongs' ? 'underline' : 'none'}}
-                                            onClick={() => handleDataSelection('btnsongs')}>
-                                        Top Songs</button>
-                                    <button id='btnwrapped' style={{textDecoration: dataSelection === 'btnwrapped' ? 'underline' : 'none'}}
-                                            onClick={() => handleDataSelection('btnwrapped')}>
-                                        Wrapped</button>
-                                </div>
-                            </div>
-                            {dataSelection === 'btnartists' ?
-                            <div className="query-selection">
-                                <div className="query-selection-header">
-                                    Include top artists from
-                                </div>
-                                <div className="query-selection-options">
-                                    <button id='Short' style={{textDecoration: artistSelection === 'Short' ? 'underline' : 'none'}}
-                                            onClick={() => handleArtistSelection('Short')}>
-                                        Last 4 weeks</button>
-                                    <button id='Medium' style={{textDecoration: artistSelection === 'Medium' ? 'underline' : 'none'}}
-                                            onClick={() => handleArtistSelection('Medium')}>
-                                        Last 6 months</button>
-                                    <button id='Long' style={{textDecoration: artistSelection === 'Long' ? 'underline' : 'none'}}
-                                            onClick={() => handleArtistSelection('Long')}>
-                                        All Time</button>
-                                </div>
-                            </div> :
-                                dataSelection === 'btnsongs' ?
-                                    <div className="query-selection">
-                                        <div className="query-selection-header">
-                                            Include top artists from
-                                        </div>
-                                        <div className="query-selection-options">
-                                            <button id='Short' style={{textDecoration: trackSelection === 'Short' ? 'underline' : 'none'}}
-                                                    onClick={() => handleTrackSelection('Short')}>
-                                                Last 4 weeks</button>
-                                            <button id='Medium' style={{textDecoration: trackSelection === 'Medium' ? 'underline' : 'none'}}
-                                                    onClick={() => handleTrackSelection('Medium')}>
-                                                Last 6 months</button>
-                                            <button id='Long' style={{textDecoration: trackSelection === 'Long' ? 'underline' : 'none'}}
-                                                    onClick={() => handleTrackSelection('Long')}>
-                                                All Time</button>
-                                        </div>
-                                    </div> :
-                                    <div/>}
-                        </div>
-                    </div>
-                </div>}
-        </div>
-    )
+    const [params, setParams] = useSearchParams();
+    const scenario = DEMO_MODE ? params.get('scenario') || 'established' : null;
+    return (
+        <DashboardData key={scenario ?? 'legacy'} scenario={scenario}
+                       onScenario={value => setParams({scenario: value})}/>
+    );
 }
